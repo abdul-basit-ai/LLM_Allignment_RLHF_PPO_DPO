@@ -1,68 +1,63 @@
-# RL-HF-with-Pytorch-for-LLM-Allignment
-### check pdf for detailed notes
-LLM Allignment usinng techniques like PPO and DPO
+# Language Model Alignment · PPO and DPO
 
-## Key Concepts
+**A GPT-2 sentiment-steering example and handwritten notes on preference optimization.**
 
-### RLHF (Reinforcement Learning from Human Feedback)
+> **Problem.** How can a language model learn to produce more positive movie-review continuations from a score assigned after generation?
+>
+> **Answer.** The script samples continuations from GPT-2, scores each prompt and continuation with a pretrained IMDb sentiment classifier, and uses the positive-class logit to update the policy with PPO. A separate GPT-2 reference model anchors the KL penalty. [Training script](rlhf_ppo.py)
 
-- Three-stage process: Supervised Fine-Tuning (SFT) → Reward Model Training → RL Optimization
-- Aligns language models with human values and preferences
-- Enables models to generate more helpful, harmless, and honest outputs
+[Training loop](#training-loop) · [PPO and DPO](#ppo-and-dpo) · [Run the example](#run-the-example) · [Read the notes](RLHF%2C%20PPO%20%26%20DPO%20Notes.pdf)
 
-### PPO (Proximal Policy Optimization)
+## Training loop
 
-- **Policy Network**: The language model being optimized (actor)
-- **Value Network**: Estimates expected reward for states (critic)
-- **Reference Model**: Frozen copy of initial policy to prevent drift
-- **Clipped Objective**: Limits policy updates to prevent catastrophic forgetting
-- **KL Penalty**: Penalizes divergence from reference model
-- **Advantage Estimation**: Uses GAE (Generalized Advantage Estimation) for variance reduction
-
-**PPO Algorithm Flow**:
-
-1. Generate responses from current policy
-1. Score responses with reward model
-1. Compute advantages using value network
-1. Update policy with clipped surrogate objective
-1. Update value network to predict rewards
-
-### DPO (Direct Preference Optimization)
-
-- Directly optimizes policy from preference data without reward model
-- **Simpler Pipeline**: Skips reward model training stage
-- **Bradley-Terry Model**: Models preference probability
-- **Implicit Reward**: Derives reward from preference likelihood ratio
-- **Single-Stage Training**: Jointly optimizes for reward and KL constraint
-- More stable and computationally efficient than PPO
-
-**DPO Loss**:
-
-```
-L = -log(σ(β · log(π_θ(y_w|x)/π_ref(y_w|x)) - β · log(π_θ(y_l|x)/π_ref(y_l|x))))
+```mermaid
+flowchart LR
+    A["IMDb review prefixes"] --> B["GPT-2 policy + value head"]
+    B --> C["Prompt + sampled continuation"]
+    C --> D["DistilBERT sentiment classifier"]
+    D -->|Positive-class logit| E["TRL PPO update"]
+    F["Frozen GPT-2 reference"] -->|KL penalty| E
+    E -->|Updated policy| B
+    E --> G["Weights & Biases training logs"]
+    classDef data fill:#e8f3ff,stroke:#3673a8,color:#142b45
+    classDef policy fill:#f0e9fb,stroke:#7754a5,color:#36244d
+    classDef reward fill:#e5f4ed,stroke:#318463,color:#153e33
+    class A,C,G data
+    class B,E,F policy
+    class D reward
 ```
 
-where y_w = preferred, y_l = rejected, β = temperature parameter
+| Stage | What the script configures |
+| --- | --- |
+| Prompts | IMDb training reviews with more than 200 **characters**. It samples the prefix length in tokens. |
+| Policy and reference | Both start from `lvwerra/gpt2-imdb`. The policy uses a value head, and TRL handles the PPO updates. |
+| Reward | `lvwerra/distilbert-imdb` scores the prompt and continuation together. The script selects the positive-class raw logit before softmax. |
+| Update and export | Learning rate `1.41e-5`. The script requests trainer logging through Weights & Biases and saves the policy and tokenizer to `gpt2-imdb-pos-v2/` after the loop. |
 
+See the [script](rlhf_ppo.py), the [starting policy](https://huggingface.co/lvwerra/gpt2-imdb), and the [sentiment classifier](https://huggingface.co/lvwerra/distilbert-imdb).
 
+## PPO and DPO
 
+| Method | Where the training signal comes from | What this repository contains |
+| --- | --- | --- |
+| Proximal Policy Optimization (PPO) | The policy generates a continuation. A reward function scores it, and PPO uses that score to update the policy. | An example using a pretrained sentiment classifier as the reward function. |
+| Direct Preference Optimization (DPO) | A prompt and a preferred/rejected response pair provide a direct training signal relative to a reference model. | Handwritten derivation and study notes. |
 
-## key metrics during training:
+The [14-page notes](RLHF%2C%20PPO%20%26%20DPO%20Notes.pdf) cover policy gradients, value and advantage estimation, PPO clipping, and the Bradley–Terry preference model behind DPO. For the primary references, see [Schulman et al. on PPO](https://arxiv.org/abs/1707.06347) and [Rafailov et al. on DPO](https://arxiv.org/abs/2305.18290).
 
-- **Reward**: Average reward from reward model
-- **KL Divergence**: Distance from reference policy
-- **Policy Loss**: PPO objective value
-- **Value Loss**: Critic prediction error (PPO only)
-- **Entropy**: Policy exploration measure
+## Run the example
 
-## Comparison: PPO vs DPO
+The script uses TRL’s older `PPOTrainer.step` and `log_stats` interfaces. Set up a compatible Python environment with PyTorch, Transformers, Datasets, TRL, `tqdm`, and `wandb`. The versioned [TRL v0.7.11 PPO guide](https://huggingface.co/docs/trl/v0.7.11/ppo_trainer) shows the required interface. This repository has no dependency lockfile.
 
-|Aspect         |PPO            |DPO         |
-|---------------|---------------|------------|
-|Stages         |3 (SFT, RM, RL)|2 (SFT, DPO)|
-|Reward Model   |Required       |Not required|
-|Stability      |Less stable    |More stable |
-|Compute        |Higher         |Lower       |
-|Hyperparameters|More complex   |Simpler     |
+```bash
+python -m py_compile rlhf_ppo.py
+python rlhf_ppo.py
+```
 
-<img width="593" height="820" alt="image" src="https://github.com/user-attachments/assets/c77f663e-0956-44ed-ad91-b66fd73e7cf7" />
+The first command checks Python syntax. Training downloads the IMDb dataset and two model checkpoints and initializes W&B. The script uses CUDA when available and includes a CPU path for single-process execution.
+
+## Evidence and scope
+
+An offline check with substitute models and a substitute trainer exercised one batch through prompt preparation, the positive-logit reward calculation, the PPO update call, the logging call, and export. This checks how the components connect. The repository has no saved checkpoint, raw run export, or held-out sentiment evaluation. The pretrained classifier supplies a sentiment proxy. Improvements in human preference or general model alignment remain unevaluated here.
+
+The sentiment-steering setup follows the [Hugging Face TRL sentiment-tuning example](https://huggingface.co/docs/trl/v0.7.11/sentiment_tuning).
