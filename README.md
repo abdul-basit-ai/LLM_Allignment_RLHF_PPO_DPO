@@ -1,12 +1,20 @@
+<div align="center">
+
 # Language Model Alignment · PPO and DPO
 
 **A GPT-2 sentiment-steering example and handwritten notes on preference optimization.**
+
+</div>
 
 > **Problem.** How can a language model learn to produce more positive movie-review continuations from a score assigned after generation?
 >
 > **Answer.** The script samples continuations from GPT-2, scores each prompt and continuation with a pretrained IMDb sentiment classifier, and uses the positive-class logit to update the policy with PPO. A separate GPT-2 reference model anchors the KL penalty. [Training script](rlhf_ppo.py)
 
+<div align="center">
+
 [Training loop](#training-loop) · [PPO and DPO](#ppo-and-dpo) · [Run the example](#run-the-example) · [Read the notes](RLHF%2C%20PPO%20%26%20DPO%20Notes.pdf)
+
+</div>
 
 ## Training loop
 
